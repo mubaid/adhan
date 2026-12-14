@@ -23,7 +23,7 @@
 │  │  ┌────────────┐  ┌────────────┐  ┌────────────────────┐  │  │
 │  │  │ Arg Parser │  │ Settings  │  │ Prayer Time        │  │  │
 │  │  │            │  │ Manager   │  │ Calculator         │  │  │
-│  │  │            │  │ (.settings)│  │ (PrayTimes)       │  │  │
+│  │  │            │  │(.settings.json)│ (PrayTimes)   │  │  │
 │  │  └────────────┘  └────────────┘  └────────────────────┘  │  │
 │  └──────────────────────────────────────────────────────────┘  │
 │                            │                                    │
@@ -43,7 +43,7 @@
 
 **Responsibilities:**
 - Parse command-line arguments (latitude, longitude, calculation method)
-- Load/save settings to `.settings` file
+- Load/save settings to `.settings.json` (via `settings_manager.py`)
 - Calculate prayer times using PrayTimes library
 - Schedule cron jobs for each prayer time
 - Manage audio playback commands
@@ -130,10 +130,11 @@ User Run → Parse Args → Load Settings → Calculate Times → Schedule Cron 
 
 ## Configuration
 
-### Settings File (`.settings`)
-```
-lat,lng,method,fajr_volume,azaan_volume
-```
+### Settings File (`.settings.json`)
+
+JSON schema is defined by `settings_manager.DEFAULTS`; keys include `latitude`, `longitude`, `timezone`, `method`, `asr_method`, volumes, `enabled_prayers`, `time_offsets`, `audio_files`, `surahbaqarah_time`.
+
+The legacy CSV `.settings` format (`lat,lng,method,fajr_volume,azaan_volume`) is still read and auto-migrated to JSON on first load.
 
 ### Command-Line Arguments
 - `--lat`: Latitude (-90 to 90)

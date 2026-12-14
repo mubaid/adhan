@@ -12,6 +12,11 @@ VALID_METHODS = ['MWL', 'ISNA', 'Egypt', 'Makkah', 'Karachi', 'Tehran', 'Jafari'
 VALID_ASR_METHODS = ['Standard', 'Hanafi']
 VALID_PRAYERS = ['fajr', 'imsak', 'dahwaekubra', 'dhuhr', 'asr', 'maghrib', 'iftardua', 'isha', 'surahbaqarah']
 
+# Prayer-specific volume multipliers applied to the base azaan volume
+VOLUME_MULTIPLIERS = {
+    'iftardua': 2.0,
+}
+
 # Common IANA timezones for prayer time locations
 VALID_TIMEZONES = [
     'UTC',
@@ -300,7 +305,7 @@ def save_settings(settings):
         vol = settings.get(field)
         try:
             vol = int(vol)
-            if vol < 0 or vol > 300:
+            if vol < -30000 or vol > 1500:
                 errors.append(f'{label} must be between -30000 and 1500')
             settings[field] = vol
         except (ValueError, TypeError):

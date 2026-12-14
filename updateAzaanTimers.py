@@ -10,6 +10,9 @@ import argparse
 
 root_dir = dirname(abspath(__file__))
 sys.path.insert(0, pathjoin(root_dir, 'crontab'))
+sys.path.insert(0, root_dir)
+
+JOB_COMMENT = 'rpiAdhanClockJob'
 
 from praytimes import PrayTimes
 PT = PrayTimes()
@@ -17,10 +20,8 @@ PT = PrayTimes()
 from crontab import CronTab
 system_cron = CronTab(user='root')
 
-# Import timezone utilities from settings_manager
-import sys
-sys.path.insert(0, pathjoin(root_dir))
-from settings_manager import get_timezone_offset
+# Import timezone utilities and shared constants from settings_manager
+from settings_manager import get_timezone_offset, VOLUME_MULTIPLIERS
 
 #HELPER FUNCTIONS
 #---------------------------------
@@ -84,23 +85,23 @@ def mergeArgs(args):
             print('No .settings file found')
 
     # CLI args override file values
-    if args.lat:
+    if args.lat is not None:
         lat = args.lat
-    if lat:
+    if lat is not None and lat != '':
         lat = float(lat)
-    if args.lng:
+    if args.lng is not None:
         lng = args.lng
-    if lng:
+    if lng is not None and lng != '':
         lng = float(lng)
     if args.method:
         method = args.method
-    if args.fajr_azaan_vol:
+    if args.fajr_azaan_vol is not None:
         fajr_azaan_vol = args.fajr_azaan_vol
-    if fajr_azaan_vol:
+    if fajr_azaan_vol is not None and fajr_azaan_vol != '':
         fajr_azaan_vol = int(fajr_azaan_vol)
-    if args.azaan_vol:
+    if args.azaan_vol is not None:
         azaan_vol = args.azaan_vol
-    if azaan_vol:
+    if azaan_vol is not None and azaan_vol != '':
         azaan_vol = int(azaan_vol)
 
     # Save to CSV for backward compatibility (if no JSON exists)
@@ -109,7 +110,14 @@ def mergeArgs(args):
             f.write('{},{},{},{},{}'.format(lat or '', lng or '', method or '',
                     fajr_azaan_vol or 0, azaan_vol or 0))
 
-    return lat or None, lng or None, timezone or 'UTC', method or None, fajr_azaan_vol or 0, azaan_vol or 0, asr_method, enabled_prayers, audio_files, time_offsets, surahbaqarah_vol or 75, surahbaqarah_time or '10:15'
+    return (lat if lat is not None and lat != '' else None,
+            lng if lng is not None and lng != '' else None,
+            timezone or 'UTC', method or None,
+            fajr_azaan_vol if fajr_azaan_vol is not None and fajr_azaan_vol != '' else 0,
+            azaan_vol if azaan_vol is not None and azaan_vol != '' else 0,
+            asr_method, enabled_prayers, audio_files, time_offsets,
+            surahbaqarah_vol if surahbaqarah_vol is not None else 75,
+            surahbaqarah_time or '10:15')
 
 def addAzaanTime (strPrayerName, strPrayerTime, objCronTab, strCommand):
   job = objCronTab.new(command=strCommand,comment=strPrayerName)  
@@ -160,7 +168,7 @@ args = parser.parse_args()
 lat, lng, timezone, method, fajr_azaan_vol, azaan_vol, asr_method, enabled_prayers, audio_files, time_offsets, surahbaqarah_vol, surahbaqarah_time = mergeArgs(args)
 print(lat, lng, timezone, method, fajr_azaan_vol, azaan_vol, surahbaqarah_time)
 #Complain if any mandatory value is missing
-if not lat or not lng or not method:
+if lat is None or lng is None or not method:
     parser.print_usage()
     sys.exit(1)
 
@@ -177,17 +185,17 @@ def build_command(prayer):
     audio_file = audio_files.get(prayer, 'azaan-dua-new.mp3')
     if prayer == 'fajr':
         vol = fajr_azaan_vol
-    elif prayer == 'iftardua':
-        vol = azaan_vol * 2
     elif prayer == 'surahbaqarah':
         vol = surahbaqarah_vol
+    elif prayer in VOLUME_MULTIPLIERS:
+        vol = int(azaan_vol * VOLUME_MULTIPLIERS[prayer])
     else:
         vol = azaan_vol
     return '{}/playAzaan.sh {}/{} {}'.format(root_dir, root_dir, audio_file, vol)
 
 strUpdateCommand = '{}/updateAzaanTimers.py >> {}/adhan.log 2>&1'.format(root_dir, root_dir)
 strClearLogsCommand = 'truncate -s 0 {}/adhan.log 2>&1'.format(root_dir)
-strJobComment = 'rpiAdhanClockJob'
+strJobComment = JOB_COMMENT
 
 # Remove existing jobs created by this script
 system_cron.remove_all(comment=strJobComment)

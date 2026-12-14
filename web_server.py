@@ -12,15 +12,10 @@ sys.path.insert(0, pathjoin(root_dir, 'crontab'))
 from flask import Flask, render_template, request, jsonify
 from praytimes import PrayTimes
 from crontab import CronTab
-from settings_manager import load_settings, save_settings, get_available_audio_files, get_timezone_offset
+from settings_manager import load_settings, save_settings, get_available_audio_files, get_timezone_offset, VOLUME_MULTIPLIERS
 
 app = Flask(__name__)
 JOB_COMMENT = 'rpiAdhanClockJob'
-
-# Volume multipliers for special prayers
-VOLUME_MULTIPLIERS = {
-    'iftardua': 2.0,
-}
 
 
 def calculate_times(settings, date=None):

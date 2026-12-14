@@ -53,7 +53,7 @@ def addAzaanTime(strPrayerName, strPrayerTime, objCronTab, strCommand):
 **Settings File Management:**
 ```python
 def mergeArgs(args):
-    file_path = pathjoin(root_dir, '.settings')
+    json_path = pathjoin(root_dir, '.settings.json')
     # Load existing values first
     # Merge with command-line arguments
     # Save updated values
@@ -70,16 +70,20 @@ def mergeArgs(args):
 
 ```
 adhan/
-├── updateAzaanTimers.py    # Main entry point
+├── updateAzaanTimers.py    # CLI entry point (calculates times, installs cron)
+├── web_server.py           # Flask web UI + REST API
+├── settings_manager.py     # Settings load/save/validation, timezone helpers
 ├── praytimes.py            # Prayer time calculations
 ├── playAzaan.sh            # Audio playback script
-├── ARCHITECTURE.md         # This file
+├── ARCHITECTURE.md         # Architecture notes
 ├── CODE_STYLE.md           # Code standards
-├── .settings               # Saved configuration
+├── .settings.json          # Saved configuration (legacy .settings CSV auto-migrated)
 ├── *.mp3                   # Audio files
-├── before-hooks.d/        # Pre-adhan scripts
+├── templates/              # Flask/Jinja templates
+├── static/                 # Web assets (CSS)
+├── before-hooks.d/         # Pre-adhan scripts
 ├── after-hooks.d/          # Post-adhan scripts
-└── crontab/               # python-crontab library
+└── crontab/                # vendored python-crontab library
 ```
 
 ## Error Handling
