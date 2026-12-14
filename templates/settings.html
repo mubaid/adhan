@@ -138,27 +138,19 @@
         </div>
     </div>
 
+    {% set prayers = ['fajr', 'imsak', 'dahwaekubra', 'dhuhr', 'asr', 'maghrib', 'iftardua', 'isha', 'surahbaqarah'] %}
     <div class="form-section">
-        <h2>Volume</h2>
-        <div class="form-row">
+        <h2>Volume per Prayer</h2>
+        <p class="form-hint">Raw gain value passed to mpg321 (valid range -30000 to 1500). Current live values are 300 for adhans and 199 for Surah Baqarah.</p>
+        <div class="volume-grid">
+            {% for prayer in prayers %}
             <div class="form-group">
-                <label for="fajr_volume">Fajr Volume (mB)</label>
-                <input type="range" id="fajr_volume" name="fajr_volume" min="0" max="300"
-                       value="{{ settings.fajr_volume }}" oninput="document.getElementById('fajr_vol_display').textContent=this.value">
-                <span class="range-value" id="fajr_vol_display">{{ settings.fajr_volume }}</span>
+                <label for="volume_{{ prayer }}">{{ prayer | capitalize }}</label>
+                <input type="number" id="volume_{{ prayer }}" name="volume_{{ prayer }}"
+                       min="-30000" max="1500" step="1"
+                       value="{{ settings.volumes.get(prayer, 150) }}">
             </div>
-            <div class="form-group">
-                <label for="azaan_volume">Azaan Volume (mB)</label>
-                <input type="range" id="azaan_volume" name="azaan_volume" min="0" max="300"
-                       value="{{ settings.azaan_volume }}" oninput="document.getElementById('azaan_vol_display').textContent=this.value">
-                <span class="range-value" id="azaan_vol_display">{{ settings.azaan_volume }}</span>
-            </div>
-            <div class="form-group">
-                <label for="surahbaqarah_volume">Surah Baqarah Volume (mB)</label>
-                <input type="range" id="surahbaqarah_volume" name="surahbaqarah_volume" min="0" max="300"
-                       value="{{ settings.surahbaqarah_volume }}" oninput="document.getElementById('sbq_vol_display').textContent=this.value">
-                <span class="range-value" id="sbq_vol_display">{{ settings.surahbaqarah_volume }}</span>
-            </div>
+            {% endfor %}
         </div>
     </div>
 
@@ -174,6 +166,8 @@
                     <th>Offset (min)</th>
                     <th>Time</th>
                     <th>Audio File</th>
+                    <th>Volume</th>
+                    <th>Play</th>
                 </tr>
             </thead>
             <tbody>
@@ -216,6 +210,56 @@
                         </select>
                         {% endif %}
                     </td>
+                    <td class="cell-center">
+                        {% if prayer == 'sunrise' %}
+                        <span class="text-muted">--</span>
+                        {% else %}
+                        <input type="number" class="volume-input" id="volume_{{ prayer }}" name="volume_{{ prayer }}"
+                               min="-30000" max="1500" value="{{ settings.volumes.get(prayer, 150) }}">
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if prayer == 'sunrise' %}
+                        <span class="text-muted">--</span>
+                        {% else %}
+                        <button type="button" class="btn btn-small btn-secondary"
+                                onclick="playPrayer('{{ prayer }}')">Play</button>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        </div>
+    </div>
+
+    <div class="form-section">
+        <h2>Reciter Rotation</h2>
+        <p class="form-hint">Choose one or more files per prayer. The same file is used for the whole day, then the next one is picked.</p>
+        <label class="checkbox-inline">
+            <input type="checkbox" id="rotation_enabled" name="rotation_enabled"
+                   {% if settings.rotation.enabled %}checked{% endif %}>
+            Enable daily rotation
+        </label>
+        <div class="table-scroll">
+        <table class="prayer-settings-table">
+            <thead>
+                <tr>
+                    <th>Prayer</th>
+                    <th>Audio Files</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for prayer in prayers %}
+                <tr>
+                    <td class="prayer-name">{{ prayer | capitalize }}</td>
+                    <td>
+                        <select multiple size="3" id="rotation_{{ prayer }}" name="rotation_{{ prayer }}">
+                            {% for f in audio_files %}
+                            <option value="{{ f }}" {% if f in settings.rotation.pools.get(prayer, []) %}selected{% endif %}>{{ f }}</option>
+                            {% endfor %}
+                        </select>
+                    </td>
                 </tr>
                 {% endfor %}
             </tbody>
@@ -243,6 +287,17 @@
     </div>
 </form>
 
+<div class="card">
+    <h2>Export / Import</h2>
+    <p class="form-hint">Export saves all settings to a JSON file. Import validates the file, saves it, and applies the cron schedule.</p>
+    <div class="actions">
+        <a href="/api/settings/export" class="btn btn-secondary">Export Settings</a>
+        <input type="file" id="import-file" accept=".json,application/json">
+        <button type="button" class="btn btn-primary" onclick="importSettings()">Import &amp; Apply</button>
+    </div>
+    <div id="import-errors" class="error-container"></div>
+</div>
+
 <script>
 function getFormData() {
     var form = document.getElementById('settings-form');
@@ -252,13 +307,16 @@ function getFormData() {
         timezone: form.timezone.value,
         method: form.method.value,
         asr_method: form.asr_method.value,
-        fajr_volume: parseInt(form.fajr_volume.value),
-        azaan_volume: parseInt(form.azaan_volume.value),
-        surahbaqarah_volume: parseInt(form.surahbaqarah_volume.value),
         surahbaqarah_time: form.surahbaqarah_time ? form.surahbaqarah_time.value : '10:15',
         enabled_prayers: [],
         time_offsets: {},
-        audio_files: {}
+        audio_files: {},
+        volumes: {},
+        rotation: {
+            enabled: form.rotation_enabled.checked,
+            mode: 'daily',
+            pools: {}
+        }
     };
     form.querySelectorAll('input[name="enabled_prayers"]:checked').forEach(function(cb) {
         data.enabled_prayers.push(cb.value);
@@ -268,10 +326,52 @@ function getFormData() {
         var el = form['offset_' + k];
         data.time_offsets[k] = parseInt(el.value) || 0;
     });
-    {% for prayer in settings.audio_files.keys() %}
+    {% for prayer in prayers %}
     data.audio_files['{{ prayer }}'] = form['audio_{{ prayer }}'].value;
+    data.volumes['{{ prayer }}'] = parseInt(form['volume_{{ prayer }}'].value, 10);
+    var pool = form['rotation_{{ prayer }}'];
+    var selected = [];
+    if (pool) {
+        for (var i = 0; i < pool.options.length; i++) {
+            if (pool.options[i].selected) selected.push(pool.options[i].value);
+        }
+    }
+    if (selected.length) data.rotation.pools['{{ prayer }}'] = selected;
     {% endfor %}
     return data;
+}
+
+function escapeHtml(text) {
+    var div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML;
+}
+
+function importSettings() {
+    var input = document.getElementById('import-file');
+    var errDiv = document.getElementById('import-errors');
+    errDiv.innerHTML = '';
+    if (!input.files.length) {
+        showToast('Select a JSON file first.', 'error');
+        return;
+    }
+    var fd = new FormData();
+    fd.append('file', input.files[0]);
+    fetch('/api/settings/import', {method: 'POST', body: fd})
+        .then(function(r) { return r.json(); })
+        .then(function(d) {
+            if (d.success) {
+                showToast(d.applied ? 'Settings imported and applied.' : ('Settings imported. ' + d.message),
+                          d.applied ? 'success' : 'info');
+                setTimeout(function() { location.reload(); }, 900);
+            } else {
+                errDiv.innerHTML = '<ul>' + (d.errors || []).map(function(e) {
+                    return '<li>' + escapeHtml(e) + '</li>';
+                }).join('') + '</ul>';
+                showToast('Import failed.', 'error');
+            }
+        })
+        .catch(function() { showToast('Import failed.', 'error'); });
 }
 
 function handleSettingsResponse(event) {
@@ -283,7 +383,7 @@ function handleSettingsResponse(event) {
         errDiv.innerHTML = '';
         showToast('Settings saved successfully.', 'success');
     } else {
-        errDiv.innerHTML = '<ul>' + (resp.errors||[]).map(function(e){return '<li>'+e+'</li>';}).join('') + '</ul>';
+        errDiv.innerHTML = '<ul>' + (resp.errors||[]).map(function(e){return '<li>'+escapeHtml(e)+'</li>';}).join('') + '</ul>';
         showToast('Failed to save settings.', 'error');
     }
 }

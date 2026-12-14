@@ -1,10 +1,7 @@
 #!/usr/bin/env python3
 
 import datetime
-import time
-import json
 import sys
-import os
 from os.path import dirname, abspath, join as pathjoin
 import argparse
 
@@ -20,8 +17,9 @@ PT = PrayTimes()
 from crontab import CronTab
 system_cron = CronTab(user='root')
 
-# Import timezone utilities and shared constants from settings_manager
-from settings_manager import get_timezone_offset, VOLUME_MULTIPLIERS
+# Import shared settings and playback helpers
+from settings_manager import get_timezone_offset, load_settings
+import playback
 
 #HELPER FUNCTIONS
 #---------------------------------
@@ -43,81 +41,26 @@ def parseArgs():
     return parser
 
 def mergeArgs(args):
-    json_path = pathjoin(root_dir, '.settings.json')
-    csv_path = pathjoin(root_dir, '.settings')
+    """Load settings (JSON, or CSV migration) and apply CLI overrides."""
+    settings = load_settings()
+    print('Loaded settings for {}'.format(settings.get('timezone', 'UTC')))
 
-    # Try loading JSON settings first
-    settings = None
-    if os.path.exists(json_path):
-        try:
-            with open(json_path, 'rt') as f:
-                settings = json.load(f)
-            print('Loaded settings from .settings.json')
-        except Exception:
-            print('Failed to read .settings.json, falling back to CSV')
-
-    if settings:
-        lat = settings.get('latitude')
-        lng = settings.get('longitude')
-        timezone = settings.get('timezone', 'UTC')
-        method = settings.get('method')
-        fajr_azaan_vol = settings.get('fajr_volume', 0)
-        azaan_vol = settings.get('azaan_volume', 150)
-        asr_method = settings.get('asr_method', 'Hanafi')
-        enabled_prayers = settings.get('enabled_prayers', ['dahwaekubra', 'dhuhr', 'asr', 'maghrib', 'isha', 'surahbaqarah'])
-        audio_files = settings.get('audio_files', {})
-        time_offsets = settings.get('time_offsets', {'fajr': 0, 'sunrise': -6, 'dhuhr': 3, 'asr': 3, 'maghrib': 3, 'isha': 0})
-        surahbaqarah_vol = settings.get('surahbaqarah_volume', 75)
-        surahbaqarah_time = settings.get('surahbaqarah_time', '10:15')
-    else:
-        # Fall back to CSV
-        lat = lng = timezone = method = fajr_azaan_vol = azaan_vol = None
-        asr_method = 'Hanafi'
-        enabled_prayers = ['dahwaekubra', 'dhuhr', 'asr', 'maghrib', 'isha', 'surahbaqarah']
-        audio_files = {}
-        time_offsets = {'fajr': 0, 'sunrise': -6, 'dhuhr': 3, 'asr': 3, 'maghrib': 3, 'isha': 0}
-        surahbaqarah_vol = 75
-        surahbaqarah_time = '10:15'
-        try:
-            with open(csv_path, 'rt') as f:
-                lat, lng, method, fajr_azaan_vol, azaan_vol = f.readlines()[0].split(',')
-        except:
-            print('No .settings file found')
-
-    # CLI args override file values
     if args.lat is not None:
-        lat = args.lat
-    if lat is not None and lat != '':
-        lat = float(lat)
+        settings['latitude'] = args.lat
     if args.lng is not None:
-        lng = args.lng
-    if lng is not None and lng != '':
-        lng = float(lng)
+        settings['longitude'] = args.lng
     if args.method:
-        method = args.method
+        settings['method'] = args.method
     if args.fajr_azaan_vol is not None:
-        fajr_azaan_vol = args.fajr_azaan_vol
-    if fajr_azaan_vol is not None and fajr_azaan_vol != '':
-        fajr_azaan_vol = int(fajr_azaan_vol)
+        settings['volumes']['fajr'] = args.fajr_azaan_vol
+        settings['fajr_volume'] = args.fajr_azaan_vol
     if args.azaan_vol is not None:
-        azaan_vol = args.azaan_vol
-    if azaan_vol is not None and azaan_vol != '':
-        azaan_vol = int(azaan_vol)
+        for prayer in settings['volumes']:
+            if prayer not in ('fajr', 'surahbaqarah'):
+                settings['volumes'][prayer] = args.azaan_vol
+        settings['azaan_volume'] = args.azaan_vol
 
-    # Save to CSV for backward compatibility (if no JSON exists)
-    if not os.path.exists(json_path):
-        with open(csv_path, 'wt') as f:
-            f.write('{},{},{},{},{}'.format(lat or '', lng or '', method or '',
-                    fajr_azaan_vol or 0, azaan_vol or 0))
-
-    return (lat if lat is not None and lat != '' else None,
-            lng if lng is not None and lng != '' else None,
-            timezone or 'UTC', method or None,
-            fajr_azaan_vol if fajr_azaan_vol is not None and fajr_azaan_vol != '' else 0,
-            azaan_vol if azaan_vol is not None and azaan_vol != '' else 0,
-            asr_method, enabled_prayers, audio_files, time_offsets,
-            surahbaqarah_vol if surahbaqarah_vol is not None else 75,
-            surahbaqarah_time or '10:15')
+    return settings
 
 def addAzaanTime (strPrayerName, strPrayerTime, objCronTab, strCommand):
   job = objCronTab.new(command=strCommand,comment=strPrayerName)  
@@ -165,8 +108,16 @@ def addClearLogsCronJob (objCronTab, strCommand):
 parser = parseArgs()
 args = parser.parse_args()
 #Merge args with saved values if any
-lat, lng, timezone, method, fajr_azaan_vol, azaan_vol, asr_method, enabled_prayers, audio_files, time_offsets, surahbaqarah_vol, surahbaqarah_time = mergeArgs(args)
-print(lat, lng, timezone, method, fajr_azaan_vol, azaan_vol, surahbaqarah_time)
+settings = mergeArgs(args)
+lat = settings.get('latitude')
+lng = settings.get('longitude')
+timezone = settings.get('timezone', 'UTC')
+method = settings.get('method')
+asr_method = settings.get('asr_method', 'Hanafi')
+enabled_prayers = settings.get('enabled_prayers', [])
+time_offsets = settings.get('time_offsets', {})
+surahbaqarah_time = settings.get('surahbaqarah_time', '10:15')
+print(lat, lng, timezone, method, surahbaqarah_time)
 #Complain if any mandatory value is missing
 if lat is None or lng is None or not method:
     parser.print_usage()
@@ -179,19 +130,6 @@ now = datetime.datetime.now()
 PT.setMethod(method)
 PT.adjust({'asr': asr_method})
 utcOffset, isDst = get_timezone_offset(timezone, now)
-
-# Build command builder using settings
-def build_command(prayer):
-    audio_file = audio_files.get(prayer, 'azaan-dua-new.mp3')
-    if prayer == 'fajr':
-        vol = fajr_azaan_vol
-    elif prayer == 'surahbaqarah':
-        vol = surahbaqarah_vol
-    elif prayer in VOLUME_MULTIPLIERS:
-        vol = int(azaan_vol * VOLUME_MULTIPLIERS[prayer])
-    else:
-        vol = azaan_vol
-    return '{}/playAzaan.sh {}/{} {}'.format(root_dir, root_dir, audio_file, vol)
 
 strUpdateCommand = '{}/updateAzaanTimers.py >> {}/adhan.log 2>&1'.format(root_dir, root_dir)
 strClearLogsCommand = 'truncate -s 0 {}/adhan.log 2>&1'.format(root_dir)
@@ -241,7 +179,7 @@ for prayer in enabled_prayers:
         continue
     if not prayer_time:
         continue
-    command = build_command(prayer)
+    command = playback.build_command(prayer, settings, now)
     addAzaanTime(prayer, prayer_time, system_cron, command)
 
 # Run this script again overnight

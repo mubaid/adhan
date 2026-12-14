@@ -12,6 +12,8 @@ VALID_METHODS = ['MWL', 'ISNA', 'Egypt', 'Makkah', 'Karachi', 'Tehran', 'Jafari'
 VALID_ASR_METHODS = ['Standard', 'Hanafi']
 VALID_PRAYERS = ['fajr', 'imsak', 'dahwaekubra', 'dhuhr', 'asr', 'maghrib', 'iftardua', 'isha', 'surahbaqarah']
 
+SCHEMA_VERSION = 1
+
 # Prayer-specific volume multipliers applied to the base azaan volume
 VOLUME_MULTIPLIERS = {
     'iftardua': 2.0,
@@ -174,13 +176,31 @@ TIMEZONE_UTC_OFFSETS = {
 }
 
 DEFAULTS = {
+    'schema_version': SCHEMA_VERSION,
     'latitude': None,
     'longitude': None,
     'timezone': 'UTC',
     'method': 'Karachi',
+    # Legacy keys kept in sync from volumes for older consumers
     'fajr_volume': 0,
     'azaan_volume': 150,
     'surahbaqarah_volume': 75,
+    'volumes': {
+        'fajr': 0,
+        'imsak': 150,
+        'dahwaekubra': 150,
+        'dhuhr': 150,
+        'asr': 150,
+        'maghrib': 150,
+        'iftardua': 300,
+        'isha': 150,
+        'surahbaqarah': 75,
+    },
+    'rotation': {
+        'enabled': False,
+        'mode': 'daily',
+        'pools': {},
+    },
     'asr_method': 'Hanafi',
     'enabled_prayers': ['dahwaekubra', 'dhuhr', 'asr', 'maghrib', 'isha', 'surahbaqarah'],
     'time_offsets': {
@@ -206,6 +226,74 @@ DEFAULTS = {
 }
 
 
+def _to_int(value, fallback=0):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return fallback
+
+
+def _merge_defaults(data):
+    """Merge settings with defaults, one level deep for dict values."""
+    merged = dict(DEFAULTS)
+    for key, value in data.items():
+        if isinstance(value, dict) and isinstance(DEFAULTS.get(key), dict):
+            nested = dict(DEFAULTS[key])
+            nested.update(value)
+            merged[key] = nested
+        else:
+            merged[key] = value
+    return merged
+
+
+def _migrate_settings(data):
+    """Fill missing keys and derive the canonical ``volumes`` mapping."""
+    settings = _merge_defaults(data)
+    raw_volumes = data.get('volumes') if isinstance(data.get('volumes'), dict) else None
+
+    volumes = dict(DEFAULTS['volumes'])
+    if raw_volumes:
+        for prayer in DEFAULTS['volumes']:
+            if prayer in raw_volumes:
+                volumes[prayer] = raw_volumes[prayer]
+    else:
+        azaan = _to_int(data.get('azaan_volume'), DEFAULTS['azaan_volume'])
+        for prayer in DEFAULTS['volumes']:
+            volumes[prayer] = azaan
+        volumes['fajr'] = _to_int(data.get('fajr_volume'), DEFAULTS['volumes']['fajr'])
+        volumes['surahbaqarah'] = _to_int(
+            data.get('surahbaqarah_volume'), DEFAULTS['volumes']['surahbaqarah'])
+        volumes['iftardua'] = int(azaan * VOLUME_MULTIPLIERS.get('iftardua', 2.0))
+
+    settings['volumes'] = volumes
+    # Keep legacy keys in sync so older readers still see sensible values.
+    settings['fajr_volume'] = volumes['fajr']
+    settings['surahbaqarah_volume'] = volumes['surahbaqarah']
+    settings['azaan_volume'] = volumes['dhuhr']
+    settings['schema_version'] = SCHEMA_VERSION
+
+    rotation = settings.get('rotation')
+    if not isinstance(rotation, dict):
+        rotation = {'enabled': False, 'mode': 'daily', 'pools': {}}
+    rotation.setdefault('enabled', False)
+    rotation.setdefault('mode', 'daily')
+    if not isinstance(rotation.get('pools'), dict):
+        rotation['pools'] = {}
+    settings['rotation'] = rotation
+    return settings
+
+
+def _valid_audio_name(filename):
+    """Only accept plain .mp3 filenames from the repository root."""
+    if not isinstance(filename, str) or not filename:
+        return False
+    if os.path.basename(filename) != filename:
+        return False
+    if '..' in filename:
+        return False
+    return filename.lower().endswith('.mp3')
+
+
 def _migrate_from_csv():
     """Parse legacy .settings CSV and return as dict."""
     try:
@@ -215,6 +303,9 @@ def _migrate_from_csv():
             return None
         lat, lng, method, fajr_vol, azaan_vol = parts[:5]
         settings = dict(DEFAULTS)
+        # Let _migrate_settings seed volumes from the legacy CSV columns.
+        for key in ('volumes', 'rotation', 'schema_version'):
+            settings.pop(key, None)
         if lat:
             settings['latitude'] = float(lat)
         if lng:
@@ -236,10 +327,7 @@ def load_settings():
         try:
             with open(SETTINGS_JSON, 'rt') as f:
                 data = json.load(f)
-            # Merge with defaults for any missing keys
-            merged = dict(DEFAULTS)
-            merged.update(data)
-            return merged
+            return _migrate_settings(data)
         except Exception:
             pass
 
@@ -247,10 +335,11 @@ def load_settings():
     if os.path.exists(SETTINGS_CSV):
         migrated = _migrate_from_csv()
         if migrated:
+            migrated = _migrate_settings(migrated)
             save_settings(migrated)
             return migrated
 
-    return dict(DEFAULTS)
+    return _migrate_settings({})
 
 
 def save_settings(settings):
@@ -259,6 +348,7 @@ def save_settings(settings):
     Returns (success, errors) tuple.
     """
     errors = []
+    settings = _migrate_settings(dict(settings))
 
     # Validate latitude
     lat = settings.get('latitude')
@@ -300,17 +390,30 @@ def save_settings(settings):
         errors.append(f'Invalid ASR method. Must be one of: {", ".join(VALID_ASR_METHODS)}')
     settings['asr_method'] = asr_method
 
-    # Validate volumes
-    for field, label in [('fajr_volume', 'Fajr volume'), ('azaan_volume', 'Azaan volume'), ('surahbaqarah_volume', 'Surah Baqarah volume')]:
-        vol = settings.get(field)
+    # Validate per-prayer volumes
+    volumes = settings.get('volumes')
+    if not isinstance(volumes, dict):
+        errors.append('volumes must be a dict')
+        volumes = {}
+    cleaned_volumes = {}
+    for prayer in DEFAULTS['volumes']:
+        vol = volumes.get(prayer, DEFAULTS['volumes'][prayer])
         try:
             vol = int(vol)
             if vol < -30000 or vol > 1500:
-                errors.append(f'{label} must be between -30000 and 1500')
-            settings[field] = vol
+                errors.append(f'Volume for {prayer} must be between -30000 and 1500')
+            cleaned_volumes[prayer] = vol
         except (ValueError, TypeError):
-            errors.append(f'{label} must be an integer')
-            settings[field] = DEFAULTS[field]
+            errors.append(f'Volume for {prayer} must be an integer')
+            cleaned_volumes[prayer] = DEFAULTS['volumes'][prayer]
+    for prayer in volumes:
+        if prayer not in VALID_PRAYERS:
+            errors.append(f'Unknown prayer in volumes: {prayer}')
+    settings['volumes'] = cleaned_volumes
+    settings['fajr_volume'] = cleaned_volumes['fajr']
+    settings['azaan_volume'] = cleaned_volumes['dhuhr']
+    settings['surahbaqarah_volume'] = cleaned_volumes['surahbaqarah']
+    settings['schema_version'] = SCHEMA_VERSION
 
     # Validate enabled_prayers
     enabled = settings.get('enabled_prayers', DEFAULTS['enabled_prayers'])
@@ -353,10 +456,59 @@ def save_settings(settings):
         for prayer, filename in audio_files.items():
             if prayer not in VALID_PRAYERS:
                 errors.append(f'Unknown prayer in audio_files: {prayer}')
+                continue
+            if not _valid_audio_name(filename) or '..' in str(filename):
+                errors.append(f'Invalid audio filename: {filename}')
+                continue
             filepath = pathjoin(root_dir, filename)
             if not os.path.exists(filepath):
                 errors.append(f'Audio file not found: {filename}')
     settings['audio_files'] = audio_files
+
+    # Validate daily reciter rotation
+    rotation = settings.get('rotation')
+    if not isinstance(rotation, dict):
+        errors.append('rotation must be a dict')
+        rotation = {}
+    rotation_enabled = bool(rotation.get('enabled'))
+    rotation_mode = rotation.get('mode', 'daily')
+    if rotation_mode != 'daily':
+        errors.append('rotation mode must be "daily"')
+        rotation_mode = 'daily'
+    pools = rotation.get('pools', {})
+    if not isinstance(pools, dict):
+        errors.append('rotation pools must be a dict')
+        pools = {}
+    cleaned_pools = {}
+    for prayer, files in pools.items():
+        if prayer not in VALID_PRAYERS:
+            errors.append(f'Unknown prayer in rotation: {prayer}')
+            continue
+        if not isinstance(files, list):
+            errors.append(f'Rotation files for {prayer} must be a list')
+            continue
+        seen = set()
+        for filename in files:
+            if not isinstance(filename, str):
+                errors.append(f'Invalid audio filename in rotation: {filename}')
+                continue
+            if filename in seen:
+                continue
+            seen.add(filename)
+            if not _valid_audio_name(filename):
+                errors.append(f'Invalid audio filename in rotation: {filename}')
+                continue
+            if not os.path.exists(pathjoin(root_dir, filename)):
+                errors.append(f'Audio file not found: {filename}')
+                continue
+            cleaned_pools.setdefault(prayer, []).append(filename)
+    if rotation_enabled and not cleaned_pools:
+        errors.append('Rotation is enabled but no audio files were selected.')
+    settings['rotation'] = {
+        'enabled': rotation_enabled,
+        'mode': rotation_mode,
+        'pools': cleaned_pools,
+    }
 
     # Validate surahbaqarah_time
     import re

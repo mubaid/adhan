@@ -4,6 +4,7 @@
 
 # Logs
 *.log
+.play.lock
 
 # Python
 __pycache__/

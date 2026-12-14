@@ -1,21 +1,43 @@
 #!/usr/bin/env python3
 
 import datetime
-import time
+import json
 import os
+import signal
+import subprocess
 import sys
 from os.path import dirname, abspath, join as pathjoin
 
 root_dir = dirname(abspath(__file__))
 sys.path.insert(0, pathjoin(root_dir, 'crontab'))
+sys.path.insert(0, root_dir)
 
-from flask import Flask, render_template, request, jsonify
+from flask import Flask, Response, render_template, request, jsonify
 from praytimes import PrayTimes
 from crontab import CronTab
-from settings_manager import load_settings, save_settings, get_available_audio_files, get_timezone_offset, VOLUME_MULTIPLIERS
+from settings_manager import (
+    load_settings, save_settings, get_available_audio_files,
+    get_timezone_offset, VALID_PRAYERS,
+)
+import playback
 
 app = Flask(__name__)
 JOB_COMMENT = 'rpiAdhanClockJob'
+APP_VERSION = '2'
+PLAY_LOCK = pathjoin(root_dir, '.play.lock')
+_play_process = None
+
+PRAYER_KEYS = ['imsak', 'fajr', 'dahwaekubra', 'dhuhr', 'asr', 'maghrib', 'iftardua', 'isha']
+PRAYER_LABELS = {
+    'imsak': 'Imsak', 'fajr': 'Fajr', 'dahwaekubra': 'Dahwa Ekubra',
+    'dhuhr': 'Dhuhr', 'asr': 'Asr', 'maghrib': 'Maghrib',
+    'iftardua': 'Iftar Dua', 'isha': 'Isha',
+}
+
+
+@app.context_processor
+def inject_app_version():
+    return {'app_version': APP_VERSION}
 
 
 def calculate_times(settings, date=None):
@@ -43,22 +65,42 @@ def calculate_times(settings, date=None):
 
 def build_cron_command(prayer, settings):
     """Build the playAzaan.sh command for a given prayer."""
-    audio_files = settings.get('audio_files', {})
-    audio_file = audio_files.get(prayer, 'azaan-dua-new.mp3')
+    return playback.build_command(prayer, settings)
 
-    azaan_vol = settings.get('azaan_volume', 150)
-    fajr_vol = settings.get('fajr_volume', 0)
 
-    if prayer == 'fajr':
-        vol = fajr_vol
-    elif prayer == 'surahbaqarah':
-        vol = settings.get('surahbaqarah_volume', 75)
-    elif prayer in VOLUME_MULTIPLIERS:
-        vol = int(azaan_vol * VOLUME_MULTIPLIERS[prayer])
-    else:
-        vol = azaan_vol
+def find_next_prayer(settings, times, now, tomorrow_times=None):
+    """Return the next enabled prayer after ``now``, sorted by actual time."""
+    enabled = settings.get('enabled_prayers', [])
 
-    return '{}/playAzaan.sh {}/{} {}'.format(root_dir, root_dir, audio_file, vol)
+    def candidates(times_map, base_date):
+        found = []
+        for key in PRAYER_KEYS:
+            if key not in enabled:
+                continue
+            t = (times_map or {}).get(key)
+            if not t or t == '--:--':
+                continue
+            try:
+                h, m = map(int, t.split(':'))
+            except ValueError:
+                continue
+            when = base_date.replace(hour=h, minute=m, second=0, microsecond=0)
+            if when > now:
+                found.append((when, key, t))
+        return found
+
+    found = candidates(times, now)
+    if not found and tomorrow_times:
+        found += candidates(tomorrow_times, now + datetime.timedelta(days=1))
+    if not found:
+        return None
+    when, key, t = min(found)
+    return {
+        'key': key,
+        'label': PRAYER_LABELS.get(key, key),
+        'time': t,
+        'seconds_until': int((when - now).total_seconds()),
+    }
 
 
 def apply_cron_jobs(settings):
@@ -139,33 +181,21 @@ def dashboard():
     now = datetime.datetime.now()
 
     prayer_list = []
-    next_prayer = None
-    prayer_keys = ['imsak', 'fajr', 'dahwaekubra', 'dhuhr', 'asr', 'maghrib', 'iftardua', 'isha']
-    prayer_labels = {
-        'imsak': 'Imsak', 'fajr': 'Fajr', 'dahwaekubra': 'Dahwa Ekubra',
-        'dhuhr': 'Dhuhr', 'asr': 'Asr', 'maghrib': 'Maghrib',
-        'iftardua': 'Iftar Dua', 'isha': 'Isha'
-    }
-
     if times:
-        for key in prayer_keys:
+        for key in PRAYER_KEYS:
             t = times.get(key, '--:--')
             is_enabled = key in settings.get('enabled_prayers', [])
             prayer_list.append({
                 'key': key,
-                'label': prayer_labels.get(key, key),
+                'label': PRAYER_LABELS.get(key, key),
                 'time': t,
                 'enabled': is_enabled,
-                'audio': settings.get('audio_files', {}).get(key, ''),
+                'audio': playback.select_audio(key, settings),
             })
-            if not next_prayer and is_enabled and t != '--:--':
-                try:
-                    h, m = map(int, t.split(':'))
-                    prayer_dt = now.replace(hour=h, minute=m, second=0, microsecond=0)
-                    if prayer_dt > now:
-                        next_prayer = key
-                except ValueError:
-                    pass
+
+    tomorrow_times = calculate_times(settings, now + datetime.timedelta(days=1))
+    next_info = find_next_prayer(settings, times, now, tomorrow_times) if times else None
+    next_prayer = next_info['key'] if next_info else None
 
     configured = settings.get('latitude') is not None and settings.get('longitude') is not None
 
@@ -173,6 +203,7 @@ def dashboard():
                            settings=settings,
                            prayer_list=prayer_list,
                            next_prayer=next_prayer,
+                           next_info=next_info,
                            configured=configured,
                            now=now)
 
@@ -215,6 +246,22 @@ def logs_page():
     return render_template('logs.html', log_lines=lines)
 
 
+@app.route('/sw')
+def service_worker():
+    # Not /sw.js: the Nginx Proxy Manager JS asset rule strips Cache-Control
+    # and caches .js files for 30 minutes.
+    path = pathjoin(root_dir, 'static', 'js', 'sw.js')
+    try:
+        with open(path, 'rt') as f:
+            body = f.read()
+    except FileNotFoundError:
+        return Response('', status=404, mimetype='text/plain')
+    resp = Response(body, mimetype='application/javascript')
+    resp.headers['Cache-Control'] = 'no-cache'
+    resp.headers['Service-Worker-Allowed'] = '/'
+    return resp
+
+
 # --- API Routes ---
 
 @app.route('/api/settings', methods=['GET'])
@@ -244,6 +291,16 @@ def parse_form_data(form):
         val = form.get(field)
         if val:
             data[field] = val
+    volumes = {}
+    for prayer in VALID_PRAYERS:
+        val = form.get('volume_' + prayer)
+        if val is not None:
+            try:
+                volumes[prayer] = int(val)
+            except ValueError:
+                volumes[prayer] = val
+    if volumes:
+        data['volumes'] = volumes
     for field in ['fajr_volume', 'azaan_volume', 'surahbaqarah_volume']:
         val = form.get(field)
         if val is not None:
@@ -271,6 +328,18 @@ def parse_form_data(form):
             audio[prayer] = form[key]
     if audio:
         data['audio_files'] = audio
+    pools = {}
+    for key in form:
+        if key.startswith('rotation_') and key != 'rotation_enabled':
+            prayer = key[9:]
+            files = [f for f in form.getlist(key) if f]
+            if files:
+                pools[prayer] = files
+    data['rotation'] = {
+        'enabled': bool(form.get('rotation_enabled')),
+        'mode': 'daily',
+        'pools': pools,
+    }
     return data
 
 
@@ -333,6 +402,146 @@ def api_apply():
 @app.route('/api/audio-files', methods=['GET'])
 def api_audio_files():
     return jsonify(get_available_audio_files())
+
+
+@app.route('/api/settings/export', methods=['GET'])
+def api_export_settings():
+    settings = load_settings()
+    payload = dict(settings)
+    payload['exported_at'] = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    return Response(
+        json.dumps(payload, indent=2),
+        mimetype='application/json',
+        headers={'Content-Disposition': 'attachment; filename=adhan-settings.json'},
+    )
+
+
+@app.route('/api/settings/import', methods=['POST'])
+def api_import_settings():
+    if request.files.get('file'):
+        try:
+            data = json.load(request.files['file'])
+        except Exception:
+            return jsonify({'success': False, 'errors': ['Invalid JSON file']}), 400
+    else:
+        data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'success': False, 'errors': ['Expected a JSON settings object']}), 400
+    data.pop('exported_at', None)
+
+    success, errors = save_settings(data)
+    if not success:
+        return jsonify({'success': False, 'errors': errors}), 400
+
+    settings = load_settings()
+    applied, message = apply_cron_jobs(settings)
+    return jsonify({'success': True, 'applied': applied, 'message': message})
+
+
+def _log_path():
+    return pathjoin(root_dir, 'adhan.log')
+
+
+def _is_playing():
+    global _play_process
+    if _play_process is not None:
+        if _play_process.poll() is None:
+            return True
+        _play_process = None
+    try:
+        result = subprocess.run(
+            ['pgrep', '-x', 'mpg321'],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return result.returncode == 0
+    except OSError:
+        return False
+
+
+@app.route('/api/play', methods=['POST'])
+def api_play():
+    global _play_process
+    data = request.get_json(silent=True) or request.form
+    prayer = data.get('prayer')
+    if prayer not in VALID_PRAYERS:
+        return jsonify({'success': False, 'message': 'Invalid prayer'}), 400
+    if _is_playing():
+        return jsonify({'success': False, 'message': 'An adhan is already playing'}), 409
+
+    settings = load_settings()
+    audio, volume = playback.resolve_playback(prayer, settings)
+    cmd = [
+        pathjoin(root_dir, 'playAzaan.sh'),
+        pathjoin(root_dir, audio),
+        str(volume),
+    ]
+    try:
+        with open(_log_path(), 'at') as logf:
+            logf.write('\n[Play Now] {} {}\n'.format(
+                datetime.datetime.now().isoformat(timespec='seconds'), prayer))
+            logf.flush()
+            proc = subprocess.Popen(
+                cmd, cwd=root_dir, stdout=logf, stderr=subprocess.STDOUT,
+                start_new_session=True)
+        with open(PLAY_LOCK, 'wt') as f:
+            f.write(str(proc.pid))
+        _play_process = proc
+    except OSError as e:
+        return jsonify({'success': False, 'message': 'Failed to start playback: {}'.format(e)}), 500
+
+    return jsonify({
+        'success': True,
+        'message': 'Playing {}'.format(PRAYER_LABELS.get(prayer, prayer)),
+        'pid': proc.pid,
+        'audio': audio,
+        'volume': volume,
+    }), 202
+
+
+@app.route('/api/stop', methods=['POST'])
+def api_stop():
+    global _play_process
+    stopped = False
+    if _play_process is not None and _play_process.poll() is None:
+        try:
+            os.killpg(_play_process.pid, signal.SIGTERM)
+        except OSError:
+            try:
+                _play_process.terminate()
+            except OSError:
+                pass
+        try:
+            _play_process.wait(timeout=3)
+        except Exception:
+            pass
+        stopped = True
+    _play_process = None
+    if not stopped:
+        # Playback may have been started by cron or before a server restart.
+        try:
+            if os.path.exists(PLAY_LOCK):
+                with open(PLAY_LOCK, 'rt') as f:
+                    pid = int(f.read().strip())
+                try:
+                    os.kill(pid, signal.SIGTERM)
+                    stopped = True
+                except OSError:
+                    pass
+        except (OSError, ValueError):
+            pass
+        if not stopped:
+            try:
+                result = subprocess.run(['pkill', '-x', 'mpg321'],
+                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                stopped = result.returncode == 0
+            except OSError:
+                pass
+    try:
+        os.remove(PLAY_LOCK)
+    except OSError:
+        pass
+    if not stopped:
+        return jsonify({'success': True, 'message': 'Nothing is playing'})
+    return jsonify({'success': True, 'message': 'Playback stopped'})
 
 
 if __name__ == '__main__':

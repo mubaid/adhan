@@ -5,14 +5,26 @@
 <h1>Dashboard</h1>
 <p class="date">{{ now.strftime('%A, %B %d, %Y') }}</p>
 
+<div id="offline-banner" class="warning-banner" style="display: none;">
+    You are offline. Showing cached prayer times.
+</div>
+
 {% if not configured %}
 <div class="warning-banner">
     Location not configured. <a href="/settings">Configure settings</a> to calculate prayer times.
 </div>
 {% endif %}
 
+{% if next_info %}
+<div class="card countdown-card" id="countdown-card" data-seconds="{{ next_info.seconds_until }}">
+    <span class="countdown-label">Next: {{ next_info.label }} at {{ next_info.time }}</span>
+    <span class="countdown-time" id="countdown">--:--:--</span>
+</div>
+{% endif %}
+
 <div class="card">
     <h2>Today's Prayer Times</h2>
+    <div class="table-scroll">
     <table class="prayer-table">
         <thead>
             <tr>
@@ -20,6 +32,7 @@
                 <th>Time</th>
                 <th>Audio</th>
                 <th>Status</th>
+                <th>Play</th>
             </tr>
         </thead>
         <tbody>
@@ -37,10 +50,15 @@
                         <span class="badge badge-disabled">Disabled</span>
                     {% endif %}
                 </td>
+                <td>
+                    <button type="button" class="btn btn-small btn-secondary"
+                            onclick="playPrayer('{{ p.key }}')">Play</button>
+                </td>
             </tr>
             {% endfor %}
         </tbody>
     </table>
+    </div>
 </div>
 
 <div class="card">
@@ -66,10 +84,7 @@
 </div>
 
 <div class="actions">
-    <button class="btn btn-primary"
-            hx-post="/api/apply"
-            hx-swap="none"
-            hx-disabled-elt="this"
+    <button class="btn btn-primary" type="button"
             onclick="var btn=this; btn.disabled=true; btn.textContent='Applying...';
                     htmx.ajax('POST','/api/apply',{handler:function(elt,resp){
                         var data=JSON.parse(resp);
@@ -79,6 +94,11 @@
                     }});">
         Apply Settings
     </button>
+    <button type="button" class="btn btn-secondary" onclick="stopPlayback()">Stop Playback</button>
     <a href="/settings" class="btn btn-secondary">Edit Settings</a>
 </div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/dashboard.js') }}?v={{ app_version }}"></script>
 {% endblock %}
