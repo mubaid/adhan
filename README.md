@@ -71,7 +71,7 @@ The web server provides four pages:
 
 | Page | URL | Description |
 |------|-----|-------------|
-| Dashboard | `/` | Today's prayer times with next-prayer highlight |
+| Dashboard | `/` | Today's prayer times, next-prayer countdown, and system health card |
 | Settings | `/settings` | Location, volumes, prayer enable/disable, time offsets, timezone, audio files |
 | Schedule | `/schedule` | View active cron jobs |
 | Logs | `/logs` | Recent log output with error highlighting |
@@ -160,6 +160,7 @@ The `surahbaqarah` prayer is scheduled at a fixed time (default `10:15`) regardl
 | `/api/schedule` | `GET` | List active cron jobs |
 | `/api/logs` | `GET` | Get recent logs. Optional `?lines=50` |
 | `/api/audio-files` | `GET` | List available MP3 files |
+| `/api/health` | `GET` | Run read-only system health checks |
 
 ## Hooks
 

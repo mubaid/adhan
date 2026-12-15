@@ -1,0 +1,32 @@
+{% set labels = {'ok': 'OK', 'warning': 'Warning', 'error': 'Error'} %}
+<div id="health-card" class="card health-card"
+     hx-get="/partials/health" hx-trigger="every 60s" hx-swap="outerHTML">
+    <div class="health-header">
+        <h2>System Health</h2>
+        <div class="health-actions">
+            <span class="health-badge health-{{ health.status }}">
+                {% if health.status == 'ok' %}
+                    All good
+                {% elif health.status == 'warning' %}
+                    {{ health.summary.warning }} warning{% if health.summary.warning != 1 %}s{% endif %}
+                {% else %}
+                    {{ health.summary.error }} error{% if health.summary.error != 1 %}s{% endif %}
+                {% endif %}
+            </span>
+            <button type="button" class="btn btn-small btn-secondary"
+                    hx-get="/partials/health" hx-target="#health-card"
+                    hx-swap="outerHTML">Refresh</button>
+        </div>
+    </div>
+    <p class="health-checked">Checked {{ health.checked_at }}</p>
+    <ul class="health-list">
+        {% for check in health.checks %}
+        <li class="health-row health-{{ check.status }}">
+            <span class="health-dot" aria-hidden="true"></span>
+            <span class="health-label">{{ check.label }}</span>
+            <span class="health-status">{{ labels.get(check.status, check.status) }}</span>
+            <span class="health-detail">{{ check.detail }}</span>
+        </li>
+        {% endfor %}
+    </ul>
+</div>

@@ -19,6 +19,7 @@ from settings_manager import (
     load_settings, save_settings, get_available_audio_files,
     get_timezone_offset, VALID_PRAYERS,
 )
+import health
 import playback
 
 app = Flask(__name__)
@@ -206,6 +207,7 @@ def dashboard():
                            next_prayer=next_prayer,
                            next_info=next_info,
                            configured=configured,
+                           health=health.collect_health(settings),
                            now=now)
 
 
@@ -544,6 +546,17 @@ def api_stop():
     if not stopped:
         return jsonify({'success': True, 'message': 'Nothing is playing'})
     return jsonify({'success': True, 'message': 'Playback stopped'})
+
+
+@app.route('/api/health')
+def api_health():
+    return jsonify(health.collect_health(load_settings()))
+
+
+@app.route('/partials/health')
+def health_partial():
+    return render_template('partials/health_card.html',
+                           health=health.collect_health(load_settings()))
 
 
 if __name__ == '__main__':

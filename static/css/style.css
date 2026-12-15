@@ -604,3 +604,104 @@ select[multiple] {
         padding: 1rem;
     }
 }
+
+/* Health card */
+.health-card { margin-bottom: 1.5rem; }
+
+.health-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 0.25rem;
+}
+
+.health-header h2 { margin-bottom: 0; }
+
+.health-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.health-badge {
+    display: inline-block;
+    padding: 0.2rem 0.6rem;
+    border-radius: 999px;
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
+.health-badge.health-ok {
+    background: rgba(46, 204, 113, 0.15);
+    color: var(--success);
+}
+
+.health-badge.health-warning {
+    background: rgba(243, 156, 18, 0.15);
+    color: var(--warning);
+}
+
+.health-badge.health-error {
+    background: rgba(231, 76, 60, 0.15);
+    color: var(--danger);
+}
+
+.health-checked {
+    color: var(--text-muted);
+    font-size: 0.8rem;
+    margin-bottom: 0.5rem;
+}
+
+.health-list {
+    list-style: none;
+}
+
+.health-row {
+    display: grid;
+    grid-template-columns: 10px 1fr auto;
+    gap: 0.15rem 0.6rem;
+    align-items: baseline;
+    padding: 0.45rem 0;
+    border-top: 1px solid var(--border);
+}
+
+.health-row:first-child { border-top: 0; }
+
+.health-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--success);
+}
+
+.health-row.health-warning .health-dot { background: var(--warning); }
+.health-row.health-error .health-dot { background: var(--danger); }
+
+.health-label { font-size: 0.9rem; }
+
+.health-status {
+    color: var(--success);
+    font-size: 0.7rem;
+    font-weight: 600;
+    text-transform: uppercase;
+}
+
+.health-row.health-warning .health-status { color: var(--warning); }
+.health-row.health-error .health-status { color: var(--danger); }
+
+.health-detail {
+    grid-column: 2 / -1;
+    color: var(--text-muted);
+    font-size: 0.8rem;
+}
+
+@media (max-width: 560px) {
+    .health-header {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+}
