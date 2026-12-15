@@ -25,7 +25,11 @@
 {% include 'partials/health_card.html' %}
 
 <div class="card">
-    <h2>Today's Prayer Times</h2>
+    <div class="card-header">
+        <h2>Today's Prayer Times</h2>
+        <button type="button" class="btn btn-small btn-danger" id="stop-btn"
+                onclick="stopPlayback()">Stop</button>
+    </div>
     <div class="table-scroll">
     <table class="prayer-table">
         <thead>

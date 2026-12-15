@@ -98,3 +98,64 @@ def test_settings_save_export_import_roundtrip(monkeypatch, tmp_path):
     assert body['success'] is True and body['applied'] is True
     assert len(applied) == 1
     assert 'exported_at' not in json.loads(target.read_text())
+
+
+def _fake_process(monkeypatch, tmp_path, web_server):
+    class FakeProcess:
+        pid = 4242
+
+        def poll(self):
+            return None
+
+        def wait(self, timeout=None):
+            return 0
+
+        def terminate(self):
+            self.terminated = True
+
+    lock = tmp_path / 'play.lock'
+    monkeypatch.setattr(web_server, 'PLAY_LOCK', str(lock))
+    monkeypatch.setattr(web_server, '_play_process', FakeProcess())
+    return lock
+
+
+def test_stop_terminates_tracked_playback(monkeypatch, tmp_path):
+    lock = _fake_process(monkeypatch, tmp_path, web_server)
+    lock.write_text('4242')
+    killed = []
+    monkeypatch.setattr(web_server.os, 'killpg', lambda pid, sig: killed.append((pid, sig)))
+
+    response = web_server.app.test_client().post('/api/stop')
+
+    assert response.status_code == 200
+    assert json.loads(response.data)['message'] == 'Playback stopped'
+    assert killed == [(4242, web_server.signal.SIGTERM)]
+    assert not lock.exists()
+    assert web_server._play_process is None
+
+
+def test_stop_says_nothing_playing_when_no_process(monkeypatch, tmp_path):
+    lock = tmp_path / 'play.lock'
+    monkeypatch.setattr(web_server, 'PLAY_LOCK', str(lock))
+    monkeypatch.setattr(web_server, '_play_process', None)
+    monkeypatch.setattr(web_server.subprocess, 'run', lambda *a, **k: type(
+        'Result', (), {'returncode': 1})())
+
+    response = web_server.app.test_client().post('/api/stop')
+
+    assert response.status_code == 200
+    assert json.loads(response.data)['message'] == 'Nothing is playing'
+
+
+def test_stop_falls_back_to_lock_pid_after_restart(monkeypatch, tmp_path):
+    lock = tmp_path / 'play.lock'
+    lock.write_text('777')
+    monkeypatch.setattr(web_server, 'PLAY_LOCK', str(lock))
+    monkeypatch.setattr(web_server, '_play_process', None)
+    killed = []
+    monkeypatch.setattr(web_server.os, 'kill', lambda pid, sig: killed.append((pid, sig)))
+
+    response = web_server.app.test_client().post('/api/stop')
+
+    assert json.loads(response.data)['message'] == 'Playback stopped'
+    assert killed == [(777, web_server.signal.SIGTERM)]

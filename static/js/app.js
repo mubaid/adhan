@@ -14,8 +14,13 @@ function playPrayer(prayer) {
 }
 
 function stopPlayback() {
+    var btn = document.getElementById('stop-btn');
+    if (btn) btn.disabled = true;
     fetch('/api/stop', {method: 'POST'})
         .then(function(r) { return r.json(); })
-        .then(function(d) { showToast(d.message || 'Stopped', 'success'); })
-        .catch(function() { showToast('Request failed', 'error'); });
+        .then(function(d) {
+            showToast(d.message || 'Stopped', d.success === false ? 'error' : 'success');
+        })
+        .catch(function() { showToast('Request failed', 'error'); })
+        .then(function() { if (btn) btn.disabled = false; });
 }

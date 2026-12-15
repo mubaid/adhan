@@ -369,6 +369,15 @@ input[type="range"] {
     background: #27ae60;
 }
 
+.btn-danger {
+    background: var(--danger);
+    color: #fff;
+}
+
+.btn-danger:hover:not(:disabled) {
+    background: #c0392b;
+}
+
 .btn-sm {
     padding: 0.35rem 0.75rem;
     font-size: 0.8rem;
