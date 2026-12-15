@@ -120,7 +120,8 @@ If migrating from the legacy `.settings` CSV format, the web server or CLI will 
     "iftardua": "iftardua.mp3",
     "surahbaqarah": "surahalbaqarah.mp3"
   },
-  "surahbaqarah_time": "10:15"
+  "surahbaqarah_time": "10:15",
+  "iftardua_offset": 9
 }
 ```
 
@@ -140,6 +141,7 @@ If migrating from the legacy `.settings` CSV format, the web server or CLI will 
 | `time_offsets` | minutes | Per-prayer minute offset |
 | `audio_files` | MP3 filename per prayer | Which audio file plays for each prayer |
 | `surahbaqarah_time` | `HH:MM` | Fixed time for Surah Baqarah playback |
+| `iftardua_offset` | 0 to 60 | Minutes before Maghrib for Iftar Dua (default `9`) |
 
 ### Available prayers
 

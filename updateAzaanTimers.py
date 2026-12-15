@@ -129,6 +129,7 @@ if lat is None or lng is None or not method:
 now = datetime.datetime.now()
 PT.setMethod(method)
 PT.adjust({'asr': asr_method})
+PT.setIftarduaOffset(settings.get('iftardua_offset', 9))
 utcOffset, isDst = get_timezone_offset(timezone, now)
 
 strUpdateCommand = '{}/updateAzaanTimers.py >> {}/adhan.log 2>&1'.format(root_dir, root_dir)

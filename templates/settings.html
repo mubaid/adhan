@@ -195,6 +195,11 @@
                         {% if prayer == 'surahbaqarah' %}
                         <input type="time" id="surahbaqarah_time" name="surahbaqarah_time"
                                value="{{ settings.surahbaqarah_time or '10:15' }}">
+                        {% elif prayer == 'iftardua' %}
+                        <input type="number" class="offset-input" id="iftardua_offset"
+                               name="iftardua_offset" min="0" max="60"
+                               value="{{ settings.iftardua_offset }}">
+                        <small class="text-muted">min before Maghrib</small>
                         {% else %}
                         <span class="text-muted">--</span>
                         {% endif %}
@@ -301,6 +306,7 @@
 <script>
 function getFormData() {
     var form = document.getElementById('settings-form');
+    var iftarOffset = parseInt(form.iftardua_offset.value, 10);
     var data = {
         latitude: parseFloat(form.latitude.value) || null,
         longitude: parseFloat(form.longitude.value) || null,
@@ -308,6 +314,7 @@ function getFormData() {
         method: form.method.value,
         asr_method: form.asr_method.value,
         surahbaqarah_time: form.surahbaqarah_time ? form.surahbaqarah_time.value : '10:15',
+        iftardua_offset: isNaN(iftarOffset) ? 9 : iftarOffset,
         enabled_prayers: [],
         time_offsets: {},
         audio_files: {},

@@ -45,6 +45,7 @@ def calculate_times(settings, date=None):
     pt = PrayTimes()
     pt.setMethod(settings['method'])
     pt.adjust({'asr': settings.get('asr_method', 'Hanafi')})
+    pt.setIftarduaOffset(settings.get('iftardua_offset', 9))
     pt.tune(settings.get('time_offsets', {'fajr': 0, 'sunrise': -6, 'dhuhr': 3, 'asr': 3, 'maghrib': 3, 'isha': 0}))
 
     if date is None:
@@ -287,7 +288,8 @@ def parse_form_data(form):
     """Parse form-encoded data into settings dict."""
     data = {}
     # Simple numeric/string fields
-    for field in ['latitude', 'longitude', 'timezone', 'method', 'asr_method', 'surahbaqarah_time']:
+    for field in ['latitude', 'longitude', 'timezone', 'method', 'asr_method',
+                  'surahbaqarah_time', 'iftardua_offset']:
         val = form.get(field)
         if val:
             data[field] = val

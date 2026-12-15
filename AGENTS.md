@@ -27,6 +27,6 @@ Raspberry Pi Adhan clock: a Flask web UI + CLI that calculate prayer times and i
 
 ## Gotchas
 
-- `praytimes.py` computes `iftardua` as `maghrib - 9 minutes` and custom `dahwaekubra`; prayer names are project-specific (`dahwaekubra`, `iftardua`) and must be kept in sync across `praytimes.py`, `settings_manager.VALID_PRAYERS`, and the `prayer_time_keys` maps in both entrypoints.
+- `praytimes.py` computes `iftardua` as `maghrib - iftardua_offset` (settings key, default 9 minutes, set via `PrayTimes.setIftarduaOffset()`) and custom `dahwaekubra`; prayer names are project-specific (`dahwaekubra`, `iftardua`) and must be kept in sync across `praytimes.py`, `settings_manager.VALID_PRAYERS`, and the `prayer_time_keys` maps in both entrypoints.
 - Hooks: executable scripts in `before-hooks.d/` and `after-hooks.d/` run around playback; must be `chmod u+x`.
 - `SPEC-*.md` / `IMPLEMENTATION-PLAN.md` describe an unbuilt "Version 2.0" thin-client rewrite, not the current code. Treat current Python code as truth.

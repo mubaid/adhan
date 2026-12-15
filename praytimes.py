@@ -151,6 +151,9 @@ class PrayTimes():
 		for name in self.timeNames:
 			self.offset[name] = 0
 
+		# Iftar dua plays this many minutes before maghrib
+		self.iftarduaOffset = 9
+
 
 	#-------------------- Interface Functions --------------------
 
@@ -161,6 +164,12 @@ class PrayTimes():
 
 	def adjust(self, params):
 		self.settings.update(params)
+
+	def setIftarduaOffset(self, minutes):
+		try:
+			self.iftarduaOffset = float(minutes)
+		except (TypeError, ValueError):
+			self.iftarduaOffset = 9
 
 	def tune(self, timeOffsets):
 		self.offset.update(timeOffsets)
@@ -303,8 +312,8 @@ class PrayTimes():
 			times['midnight'] = times['sunset'] + self.timeDiff(times['sunset'], times['sunrise']) / 2
 
 		times = self.tuneTimes(times)
-		# Iftar dua is 9 minutes before maghrib (after all offsets applied)
-		times['iftardua'] = times['maghrib'] - 9.0 / 60.0
+		# Iftar dua is played before maghrib (after all offsets applied)
+		times['iftardua'] = times['maghrib'] - self.iftarduaOffset / 60.0
 		return self.modifyFormats(times)
 
 	# adjust times in a prayer time array

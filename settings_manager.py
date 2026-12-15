@@ -222,7 +222,8 @@ DEFAULTS = {
         'iftardua': 'iftardua.mp3',
         'surahbaqarah': 'surahalbaqarah.mp3'
     },
-    'surahbaqarah_time': '10:15'
+    'surahbaqarah_time': '10:15',
+    'iftardua_offset': 9
 }
 
 
@@ -509,6 +510,17 @@ def save_settings(settings):
         'mode': rotation_mode,
         'pools': cleaned_pools,
     }
+
+    # Minutes before maghrib for the iftar dua
+    iftar_offset = settings.get('iftardua_offset', DEFAULTS['iftardua_offset'])
+    try:
+        iftar_offset = int(iftar_offset)
+        if iftar_offset < 0 or iftar_offset > 60:
+            errors.append('Iftar Dua offset must be between 0 and 60 minutes')
+    except (ValueError, TypeError):
+        errors.append('Iftar Dua offset must be an integer')
+        iftar_offset = DEFAULTS['iftardua_offset']
+    settings['iftardua_offset'] = iftar_offset
 
     # Validate surahbaqarah_time
     import re

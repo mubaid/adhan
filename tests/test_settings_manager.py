@@ -76,6 +76,23 @@ def test_save_settings_rejects_out_of_range_volume(monkeypatch, tmp_path):
     assert any('Volume for dhuhr' in e for e in errors)
 
 
+def test_iftardua_offset_defaults_and_validates(monkeypatch, tmp_path):
+    target = _isolate_settings(monkeypatch, tmp_path)
+    settings = sm.load_settings()
+    assert settings['iftardua_offset'] == 9
+
+    data = _valid_settings()
+    data['iftardua_offset'] = 12
+    ok, errors = sm.save_settings(data)
+    assert ok, errors
+    assert json.loads(target.read_text())['iftardua_offset'] == 12
+
+    data['iftardua_offset'] = 61
+    ok, errors = sm.save_settings(data)
+    assert not ok
+    assert any('Iftar Dua offset' in e for e in errors)
+
+
 def test_rotation_requires_valid_files(monkeypatch, tmp_path):
     _isolate_settings(monkeypatch, tmp_path)
     data = _valid_settings()
