@@ -2,6 +2,7 @@
 """Read-only health checks for the adhan clock."""
 
 import datetime
+import glob
 import os
 import re
 import shutil
@@ -94,6 +95,43 @@ def check_audio_files(settings):
         return _result('warning', 'No audio files configured')
     return _result('ok', '{} file{} present'.format(
         len(names), '' if len(names) == 1 else 's'))
+
+
+def _audio_device_owners(proc_root='/proc'):
+    owners = []
+    pattern = pathjoin(proc_root, 'asound', 'card*', 'pcm*p', 'sub*', 'status')
+    for status_path in glob.glob(pattern):
+        try:
+            with open(status_path) as f:
+                text = f.read()
+        except OSError:
+            continue
+        if not re.search(r'^state:\s*RUNNING', text, re.M):
+            continue
+        match = re.search(r'^owner_pid\s*:\s*(\d+)', text, re.M)
+        if match:
+            owners.append(int(match.group(1)))
+    return owners
+
+
+def _process_name(pid, proc_root='/proc'):
+    try:
+        with open(pathjoin(proc_root, str(pid), 'comm')) as f:
+            return f.read().strip() or 'unknown'
+    except OSError:
+        return 'unknown'
+
+
+def check_audio_device(proc_root='/proc'):
+    owners = _audio_device_owners(proc_root)
+    if not owners:
+        return _result('ok', 'Audio device available')
+
+    names = ['{} (pid {})'.format(_process_name(pid, proc_root), pid)
+             for pid in owners]
+    if all(name.startswith('mpg321 ') for name in names):
+        return _result('ok', 'In use by adhan playback')
+    return _result('error', 'Audio device busy: ' + ', '.join(names))
 
 
 def _get_tagged_jobs():
@@ -262,6 +300,7 @@ def collect_health(settings=None, now=None):
     specs = [
         ('audio_player', 'Audio player', lambda: check_audio_player()),
         ('audio_files', 'Audio files', lambda: check_audio_files(settings)),
+        ('audio_device', 'Audio device', lambda: check_audio_device()),
         ('cron', 'Cron jobs', lambda: check_cron(settings)),
         ('last_run', 'Last scheduler run', lambda: check_last_run(now)),
         ('disk', 'Disk space', lambda: check_disk()),

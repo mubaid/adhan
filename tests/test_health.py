@@ -207,3 +207,40 @@ def test_health_partial_renders_card(monkeypatch):
     assert b'id="health-card"' in response.data
     assert b'Disk space' in response.data
     assert b'1 warning' in response.data
+
+
+def _fake_audio_device(tmp_path, state='RUNNING', pid=None, name=None):
+    proc = tmp_path / 'proc'
+    status = proc / 'asound' / 'card0' / 'pcm0p' / 'sub0' / 'status'
+    status.parent.mkdir(parents=True)
+    text = 'state: {}\n'.format(state)
+    if pid is not None:
+        text += 'owner_pid   : {}\n'.format(pid)
+        (proc / str(pid)).mkdir()
+        (proc / str(pid) / 'comm').write_text(name + '\n')
+    status.write_text(text)
+    return str(proc)
+
+
+def test_audio_device_ok_when_available(tmp_path):
+    proc = _fake_audio_device(tmp_path, state='closed')
+
+    assert health.check_audio_device(proc)['status'] == 'ok'
+
+
+def test_audio_device_ok_during_adhan_playback(tmp_path):
+    proc = _fake_audio_device(tmp_path, pid=123, name='mpg321')
+
+    result = health.check_audio_device(proc)
+
+    assert result['status'] == 'ok'
+    assert result['detail'] == 'In use by adhan playback'
+
+
+def test_audio_device_errors_when_another_app_holds_it(tmp_path):
+    proc = _fake_audio_device(tmp_path, pid=456, name='chromium')
+
+    result = health.check_audio_device(proc)
+
+    assert result['status'] == 'error'
+    assert 'chromium (pid 456)' in result['detail']
